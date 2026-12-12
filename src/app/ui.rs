@@ -30,7 +30,7 @@ impl eframe::App for NetSwitch {
 
             let top = ui.cursor().top();
 
-            draw_header(self, ui, lang, &mut actions);
+            draw_header(ui, lang);
 
             if self.settings_open {
                 draw_settings(self, ui, lang, &mut actions);
@@ -40,7 +40,21 @@ impl eframe::App for NetSwitch {
 
             ui.add_space(12.0);
             ui.separator();
-            ui.add_space(4.0);
+            ui.add_space(8.0);
+
+            ui.vertical_centered(|ui| {
+                let label = if self.settings_open {
+                    tr(lang, "Done", "Готово")
+                } else {
+                    tr(lang, "Settings", "Настройки")
+                };
+
+                if ui.button(label).clicked() {
+                    actions.toggle_settings = true;
+                }
+            });
+
+            ui.add_space(8.0);
             ui.vertical_centered(|ui| {
                 ui.label(
                     egui::RichText::new("NetSwitch · 0.1.0")
@@ -65,7 +79,7 @@ impl eframe::App for NetSwitch {
     }
 }
 
-fn draw_header(app: &NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
+fn draw_header(ui: &mut egui::Ui, lang: Language) {
     ui.add_space(16.0);
 
     ui.vertical_centered(|ui| {
@@ -82,18 +96,6 @@ fn draw_header(app: &NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &mut
             .size(12.0)
             .color(ui.visuals().weak_text_color()),
         );
-
-        ui.add_space(10.0);
-
-        let label = if app.settings_open {
-            tr(lang, "Done", "Готово")
-        } else {
-            tr(lang, "Settings", "Настройки")
-        };
-
-        if ui.button(label).clicked() {
-            actions.toggle_settings = true;
-        }
     });
 
     ui.add_space(10.0);
