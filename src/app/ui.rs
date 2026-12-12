@@ -10,439 +10,490 @@ const ACCENT_BLUE: egui::Color32 = egui::Color32::from_rgb(100, 160, 220);
 const ACCENT_YELLOW: egui::Color32 = egui::Color32::from_rgb(225, 170, 80);
 const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 
+const COLUMN_WIDTH: f32 = 440.0;
+const CARD_MARGIN: i8 = 12;
+const FOOTER_HEIGHT: f32 = 48.0;
+
+#[derive(Default)]
+struct Actions {
+    toggle_settings: bool,
+    roles_changed: bool,
+    refresh_adapters: bool,
+    refresh_ics: bool,
+    switch_request: Option<IcsMode>,
+    elevate: bool,
+    new_language: Option<Language>,
+}
+
 impl eframe::App for NetSwitch {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ui, |ui| {
+            let lang = self.language();
+            let mut actions = Actions::default();
+
+            draw_header(self, ui, lang, &mut actions);
+
+            let region = (ui.available_height() - FOOTER_HEIGHT).max(0.0);
+            let previous = if self.settings_open {
+                self.settings_content_height
+            } else {
+                self.main_content_height
+            };
+            let top = ((region - previous) * 0.5).max(0.0);
+
+            ui.add_space(top);
+
+            let start = ui.cursor().top();
+
             egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
+                .auto_shrink([false, true])
+                .max_height((region - top).max(0.0))
                 .show(ui, |ui| {
-                    let lang = self.language();
-
-                    let mut toggle_settings = false;
-                    let mut roles_changed = false;
-                    let mut refresh_adapters = false;
-                    let mut refresh_ics = false;
-                    let mut switch_request = None;
-                    let mut elevate = false;
-                    let mut new_language = None;
-
-                    ui.add_space(14.0);
-
-                    ui.horizontal(|ui| {
-                        ui.heading(egui::RichText::new("NetSwitch").size(26.0).strong());
-
-                        ui.with_layout(
-                            egui::Layout::right_to_left(egui::Align::Center),
-                            |ui| {
-                                let label = if self.settings_open {
-                                    tr(lang, "Done", "Готово")
-                                } else {
-                                    tr(lang, "Settings", "Настройки")
-                                };
-
-                                if ui.button(label).clicked() {
-                                    toggle_settings = true;
-                                }
-
-                                if let Some(language) = language_selector(ui, lang) {
-                                    new_language = Some(language);
-                                }
-                            },
-                        );
-                    });
-
-                    ui.label(
-                        egui::RichText::new(tr(
-                            lang,
-                            "Network connection management",
-                            "Управление сетевыми подключениями",
-                        ))
-                        .color(ui.visuals().weak_text_color())
-                        .size(12.0),
-                    );
-
-                    ui.add_space(12.0);
-                    ui.separator();
-                    ui.add_space(12.0);
-
-                    if !self.elevated {
-                        egui::Frame::group(ui.style())
-                            .fill(egui::Color32::from_rgba_unmultiplied(225, 170, 80, 18))
-                            .show(ui, |ui| {
-                                ui.set_width(ui.available_width());
-
-                                ui.colored_label(
-                                    ACCENT_YELLOW,
-                                    tr(
-                                        lang,
-                                        "Running without administrator rights: \
-                                         sharing management is unavailable.",
-                                        "Программа запущена без прав администратора: \
-                                         управление общим доступом недоступно.",
-                                    ),
-                                );
-
-                                ui.add_space(6.0);
-
-                                if ui
-                                    .button(tr(
-                                        lang,
-                                        "Run as administrator",
-                                        "Запустить от имени администратора",
-                                    ))
-                                    .clicked()
-                                {
-                                    elevate = true;
-                                }
-                            });
-
-                        ui.add_space(12.0);
-                    }
-
                     if self.settings_open {
-                        ui.heading(egui::RichText::new(tr(
-                            lang,
-                            "Connection setup",
-                            "Настройка подключений",
-                        ))
-                        .size(18.0));
-                        ui.label(
-                            egui::RichText::new(tr(
-                                lang,
-                                "Assign adapters to the three roles. \
-                                 An adapter can only be used once.",
-                                "Назначьте адаптеры на три роли. \
-                                 Один адаптер нельзя использовать дважды.",
-                            ))
-                            .size(11.0)
-                            .color(ui.visuals().weak_text_color()),
-                        );
-
-                        ui.add_space(8.0);
-
-                        if let Some(error) = &self.adapters_error {
-                            ui.colored_label(
-                                ACCENT_RED,
-                                format!(
-                                    "{} {error}",
-                                    tr(
-                                        lang,
-                                        "Failed to load adapters:",
-                                        "Не удалось загрузить адаптеры:",
-                                    )
-                                ),
-                            );
-                            ui.add_space(6.0);
-                        }
-
-                        roles_changed |= role_card(
-                            ui,
-                            lang,
-                            "role-vpn",
-                            tr(lang, "VPN CONNECTION", "VPN-ПОДКЛЮЧЕНИЕ"),
-                            &mut self.roles.vpn_guid,
-                            &self.adapters,
-                            [
-                                self.roles.home_guid.as_deref(),
-                                self.roles.target_guid.as_deref(),
-                            ],
-                        );
-
-                        ui.add_space(8.0);
-
-                        roles_changed |= role_card(
-                            ui,
-                            lang,
-                            "role-home",
-                            tr(lang, "HOME NETWORK", "ДОМАШНЯЯ СЕТЬ"),
-                            &mut self.roles.home_guid,
-                            &self.adapters,
-                            [
-                                self.roles.vpn_guid.as_deref(),
-                                self.roles.target_guid.as_deref(),
-                            ],
-                        );
-
-                        ui.add_space(8.0);
-
-                        roles_changed |= role_card(
-                            ui,
-                            lang,
-                            "role-target",
-                            tr(lang, "TARGET ADAPTER", "ЦЕЛЕВОЙ АДАПТЕР"),
-                            &mut self.roles.target_guid,
-                            &self.adapters,
-                            [
-                                self.roles.vpn_guid.as_deref(),
-                                self.roles.home_guid.as_deref(),
-                            ],
-                        );
-
-                        ui.add_space(8.0);
-
-                        if ui
-                            .add_sized(
-                                [160.0, 30.0],
-                                egui::Button::new(tr(
-                                    lang,
-                                    "Refresh list",
-                                    "Обновить список",
-                                )),
-                            )
-                            .clicked()
-                        {
-                            refresh_adapters = true;
-                        }
-
-                        if !self.warnings.is_empty() {
-                            ui.add_space(8.0);
-
-                            egui::Frame::group(ui.style())
-                                .fill(egui::Color32::from_rgba_unmultiplied(225, 170, 80, 18))
-                                .show(ui, |ui| {
-                                    for warning in &self.warnings {
-                                        ui.colored_label(ACCENT_YELLOW, warning);
-                                    }
-                                });
-                        }
-
-                        if let Some(error) = &self.config_error {
-                            ui.add_space(6.0);
-                            ui.colored_label(
-                                ACCENT_RED,
-                                format!(
-                                    "{} {error}",
-                                    tr(lang, "Configuration:", "Конфигурация:")
-                                ),
-                            );
-                        } else if let Some(status) = &self.config_status {
-                            ui.add_space(6.0);
-                            ui.label(
-                                egui::RichText::new(status)
-                                    .size(11.0)
-                                    .color(ui.visuals().weak_text_color()),
-                            );
-                        }
+                        draw_settings(self, ui, lang, &mut actions);
                     } else {
-                        draw_connection_overview(self, ui, lang);
-
-                        let mode = self.current_mode();
-
-                        ui.add_space(10.0);
-
-                        ui.horizontal(|ui| {
-                            ui.label(tr(lang, "ICS:", "ICS:"));
-
-                            let (text, color) = if !self.elevated {
-                                (tr(lang, "no permission", "нет прав"), ACCENT_YELLOW)
-                            } else {
-                                match &self.ics_state {
-                                    Some(state) if state.enabled => {
-                                        (tr(lang, "enabled", "включён"), ACCENT_GREEN)
-                                    }
-                                    Some(_) => (
-                                        tr(lang, "disabled", "выключен"),
-                                        ui.visuals().weak_text_color(),
-                                    ),
-                                    None => (tr(lang, "unavailable", "недоступен"), ACCENT_RED),
-                                }
-                            };
-
-                            ui.label(egui::RichText::new(text).strong().color(color));
-
-                            let mode_color = match mode {
-                                IcsMode::Vpn => ACCENT_GREEN,
-                                IcsMode::Direct => ACCENT_BLUE,
-                                IcsMode::Unknown => ACCENT_YELLOW,
-                            };
-
-                            ui.separator();
-                            ui.label(tr(lang, "Mode:", "Режим:"));
-                            ui.label(
-                                egui::RichText::new(mode.as_str())
-                                    .strong()
-                                    .color(mode_color),
-                            );
-
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui
-                                        .button(tr(lang, "Refresh", "Обновить"))
-                                        .clicked()
-                                    {
-                                        refresh_ics = true;
-                                    }
-                                },
-                            );
-                        });
-
-                        if let Some(error) = &self.ics_error {
-                            ui.add_space(4.0);
-                            ui.colored_label(
-                                ACCENT_RED,
-                                format!(
-                                    "{} {error}",
-                                    tr(
-                                        lang,
-                                        "Failed to read ICS state:",
-                                        "Не удалось прочитать состояние ICS:",
-                                    )
-                                ),
-                            );
-                        }
-
-                        ui.add_space(12.0);
-
-                        let vpn_ready =
-                            role_ready(&self.adapters, self.roles.vpn_guid.as_deref());
-                        let home_ready =
-                            role_ready(&self.adapters, self.roles.home_guid.as_deref());
-                        let target_ready =
-                            role_ready(&self.adapters, self.roles.target_guid.as_deref());
-                        let can_switch = vpn_ready && home_ready && target_ready && self.elevated;
-
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(
-                                    can_switch && mode != IcsMode::Vpn,
-                                    egui::Button::new(tr(
-                                        lang,
-                                        "Switch to VPN",
-                                        "Переключить на VPN",
-                                    ))
-                                    .min_size(egui::vec2(205.0, 38.0)),
-                                )
-                                .clicked()
-                            {
-                                switch_request = Some(IcsMode::Vpn);
-                            }
-
-                            if ui
-                                .add_enabled(
-                                    can_switch && mode != IcsMode::Direct,
-                                    egui::Button::new(tr(
-                                        lang,
-                                        "Switch to home network",
-                                        "Переключить на домашнюю сеть",
-                                    ))
-                                    .min_size(egui::vec2(205.0, 38.0)),
-                                )
-                                .clicked()
-                            {
-                                switch_request = Some(IcsMode::Direct);
-                            }
-                        });
-
-                        if !can_switch {
-                            ui.add_space(6.0);
-
-                            let hint = if !self.elevated {
-                                tr(
-                                    lang,
-                                    "Run the program as administrator to switch.",
-                                    "Для переключения запустите программу от имени \
-                                     администратора.",
-                                )
-                            } else if !(vpn_ready && home_ready && target_ready) {
-                                tr(
-                                    lang,
-                                    "Assign all three existing adapters in Settings.",
-                                    "Назначьте все три существующих адаптера во вкладке \
-                                     «Настройки».",
-                                )
-                            } else {
-                                ""
-                            };
-
-                            if !hint.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(hint)
-                                        .size(11.0)
-                                        .color(ui.visuals().weak_text_color()),
-                                );
-                            }
-                        }
-
-                        if let Some(error) = &self.action_error {
-                            ui.add_space(8.0);
-                            ui.colored_label(ACCENT_RED, error);
-                        }
-
-                        if let Some(status) = &self.action_status {
-                            ui.add_space(8.0);
-                            ui.colored_label(ACCENT_GREEN, status);
-                        }
-                    }
-
-                    ui.add_space(16.0);
-                    ui.separator();
-                    ui.add_space(6.0);
-
-                    ui.label(
-                        egui::RichText::new("NetSwitch · 0.1.0")
-                            .size(10.0)
-                            .color(ui.visuals().weak_text_color()),
-                    );
-
-                    ui.add_space(8.0);
-
-                    if toggle_settings {
-                        self.settings_open = !self.settings_open;
-                    }
-
-                    if refresh_adapters {
-                        self.reload_adapters();
-                    }
-
-                    if roles_changed {
-                        self.validate_roles();
-                        self.save_roles();
-                    }
-
-                    if refresh_ics {
-                        self.reload_ics();
-                    }
-
-                    if let Some(mode) = switch_request {
-                        self.apply_mode(mode);
-                    }
-
-                    if let Some(language) = new_language
-                        && self.roles.language != language
-                    {
-                        self.roles.language = language;
-                        self.action_error = None;
-                        self.action_status = None;
-                        self.validate_roles();
-                        self.save_roles();
-                        self.reload_ics();
-                    }
-
-                    if elevate {
-                        match crate::elevation::relaunch_elevated(lang) {
-                            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
-                            Err(error) => self.action_error = Some(error),
-                        }
+                        draw_main(self, ui, lang, &mut actions);
                     }
                 });
+
+            let used = (ui.min_rect().bottom() - start).max(0.0);
+
+            if self.settings_open {
+                self.settings_content_height = used;
+            } else {
+                self.main_content_height = used;
+            }
+
+            ui.add_space((region - top - used).max(0.0));
+
+            ui.separator();
+            ui.add_space(4.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new("NetSwitch · 0.1.0")
+                        .size(10.0)
+                        .color(ui.visuals().weak_text_color()),
+                );
+            });
+            ui.add_space(4.0);
+
+            apply_actions(self, ui, lang, actions);
         });
     }
 }
 
-fn language_selector(ui: &mut egui::Ui, current: Language) -> Option<Language> {
-    let mut selected = current;
+fn draw_header(app: &NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
+    ui.add_space(16.0);
 
-    egui::ComboBox::from_id_salt("language-selector")
-        .selected_text(current.label())
-        .width(96.0)
-        .show_ui(ui, |ui| {
-            for language in Language::ALL {
-                ui.selectable_value(&mut selected, language, language.label());
+    ui.vertical_centered(|ui| {
+        ui.heading(egui::RichText::new("NetSwitch").size(28.0).strong());
+
+        ui.add_space(2.0);
+
+        ui.label(
+            egui::RichText::new(tr(
+                lang,
+                "Network connection management",
+                "Управление сетевыми подключениями",
+            ))
+            .size(12.0)
+            .color(ui.visuals().weak_text_color()),
+        );
+
+        ui.add_space(10.0);
+
+        let label = if app.settings_open {
+            tr(lang, "Done", "Готово")
+        } else {
+            tr(lang, "Settings", "Настройки")
+        };
+
+        if ui.button(label).clicked() {
+            actions.toggle_settings = true;
+        }
+    });
+
+    ui.add_space(10.0);
+    ui.separator();
+}
+
+fn draw_main(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
+    column(ui, |ui| {
+        ui.add_space(6.0);
+
+        if !app.elevated {
+            elevation_card(ui, lang, actions);
+            ui.add_space(14.0);
+        }
+
+        draw_connection_overview(app, ui, lang);
+        ui.add_space(14.0);
+
+        draw_status_card(app, ui, lang, actions);
+        ui.add_space(16.0);
+
+        let vpn_ready = role_ready(&app.adapters, app.roles.vpn_guid.as_deref());
+        let home_ready = role_ready(&app.adapters, app.roles.home_guid.as_deref());
+        let target_ready = role_ready(&app.adapters, app.roles.target_guid.as_deref());
+        let can_switch = vpn_ready && home_ready && target_ready && app.elevated;
+
+        let mode = app.current_mode();
+        let button_width = COLUMN_WIDTH - 2.0 * CARD_MARGIN as f32;
+
+        if ui
+            .add_enabled(
+                can_switch && mode != IcsMode::Vpn,
+                egui::Button::new(tr(
+                    lang,
+                    "Switch to VPN",
+                    "Переключить на VPN",
+                ))
+                .min_size(egui::vec2(button_width, 40.0)),
+            )
+            .clicked()
+        {
+            actions.switch_request = Some(IcsMode::Vpn);
+        }
+
+        ui.add_space(8.0);
+
+        if ui
+            .add_enabled(
+                can_switch && mode != IcsMode::Direct,
+                egui::Button::new(tr(
+                    lang,
+                    "Switch to home network",
+                    "Переключить на домашнюю сеть",
+                ))
+                .min_size(egui::vec2(button_width, 40.0)),
+            )
+            .clicked()
+        {
+            actions.switch_request = Some(IcsMode::Direct);
+        }
+
+        if !can_switch {
+            ui.add_space(10.0);
+
+            let hint = if !app.elevated {
+                tr(
+                    lang,
+                    "Run the program as administrator to switch.",
+                    "Для переключения запустите программу от имени администратора.",
+                )
+            } else if !(vpn_ready && home_ready && target_ready) {
+                tr(
+                    lang,
+                    "Assign all three existing adapters in Settings.",
+                    "Назначьте все три существующих адаптера во вкладке «Настройки».",
+                )
+            } else {
+                ""
+            };
+
+            if !hint.is_empty() {
+                ui.label(
+                    egui::RichText::new(hint)
+                        .size(11.0)
+                        .color(ui.visuals().weak_text_color()),
+                );
+            }
+        }
+
+        if let Some(error) = &app.action_error {
+            ui.add_space(10.0);
+            ui.colored_label(ACCENT_RED, error);
+        }
+
+        if let Some(status) = &app.action_status {
+            ui.add_space(10.0);
+            ui.colored_label(ACCENT_GREEN, status);
+        }
+
+        ui.add_space(6.0);
+    });
+}
+
+fn draw_settings(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
+    column(ui, |ui| {
+        ui.add_space(6.0);
+
+        ui.heading(
+            egui::RichText::new(tr(lang, "Connection setup", "Настройка подключений"))
+                .size(18.0),
+        );
+
+        ui.add_space(4.0);
+
+        ui.label(
+            egui::RichText::new(tr(
+                lang,
+                "Assign adapters to the three roles. An adapter can only be used once.",
+                "Назначьте адаптеры на три роли. Один адаптер нельзя использовать дважды.",
+            ))
+            .size(11.0)
+            .color(ui.visuals().weak_text_color()),
+        );
+
+        ui.add_space(14.0);
+
+        card(ui, |ui| {
+            ui.label(
+                egui::RichText::new(tr(
+                    lang,
+                    "INTERFACE LANGUAGE",
+                    "ЯЗЫК ИНТЕРФЕЙСА",
+                ))
+                .size(11.0)
+                .strong()
+                .color(ui.visuals().weak_text_color()),
+            );
+
+            ui.add_space(8.0);
+
+            if let Some(language) = language_selector(ui, lang) {
+                actions.new_language = Some(language);
             }
         });
 
-    (selected != current).then_some(selected)
+        ui.add_space(12.0);
+
+        if let Some(error) = &app.adapters_error {
+            ui.colored_label(
+                ACCENT_RED,
+                format!(
+                    "{} {error}",
+                    tr(
+                        lang,
+                        "Failed to load adapters:",
+                        "Не удалось загрузить адаптеры:",
+                    )
+                ),
+            );
+            ui.add_space(10.0);
+        }
+
+        if role_card(
+            ui,
+            lang,
+            "role-vpn",
+            tr(lang, "VPN CONNECTION", "VPN-ПОДКЛЮЧЕНИЕ"),
+            &mut app.roles.vpn_guid,
+            &app.adapters,
+            [
+                app.roles.home_guid.as_deref(),
+                app.roles.target_guid.as_deref(),
+            ],
+        ) {
+            actions.roles_changed = true;
+        }
+
+        ui.add_space(10.0);
+
+        if role_card(
+            ui,
+            lang,
+            "role-home",
+            tr(lang, "HOME NETWORK", "ДОМАШНЯЯ СЕТЬ"),
+            &mut app.roles.home_guid,
+            &app.adapters,
+            [
+                app.roles.vpn_guid.as_deref(),
+                app.roles.target_guid.as_deref(),
+            ],
+        ) {
+            actions.roles_changed = true;
+        }
+
+        ui.add_space(10.0);
+
+        if role_card(
+            ui,
+            lang,
+            "role-target",
+            tr(lang, "TARGET ADAPTER", "ЦЕЛЕВОЙ АДАПТЕР"),
+            &mut app.roles.target_guid,
+            &app.adapters,
+            [
+                app.roles.vpn_guid.as_deref(),
+                app.roles.home_guid.as_deref(),
+            ],
+        ) {
+            actions.roles_changed = true;
+        }
+
+        ui.add_space(12.0);
+
+        if ui
+            .add_sized(
+                [180.0, 32.0],
+                egui::Button::new(tr(lang, "Refresh list", "Обновить список")),
+            )
+            .clicked()
+        {
+            actions.refresh_adapters = true;
+        }
+
+        if !app.warnings.is_empty() {
+            ui.add_space(12.0);
+
+            card_filled(ui, |ui| {
+                for warning in &app.warnings {
+                    ui.colored_label(ACCENT_YELLOW, warning);
+                }
+            });
+        }
+
+        if let Some(error) = &app.config_error {
+            ui.add_space(10.0);
+            ui.colored_label(
+                ACCENT_RED,
+                format!("{} {error}", tr(lang, "Configuration:", "Конфигурация:")),
+            );
+        } else if let Some(status) = &app.config_status {
+            ui.add_space(10.0);
+            ui.label(
+                egui::RichText::new(status)
+                    .size(11.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+        }
+
+        ui.add_space(6.0);
+    });
+}
+
+fn apply_actions(app: &mut NetSwitch, ui: &egui::Ui, lang: Language, actions: Actions) {
+    if actions.toggle_settings {
+        app.settings_open = !app.settings_open;
+    }
+
+    if actions.refresh_adapters {
+        app.reload_adapters();
+    }
+
+    if actions.roles_changed {
+        app.validate_roles();
+        app.save_roles();
+    }
+
+    if actions.refresh_ics {
+        app.reload_ics();
+    }
+
+    if let Some(mode) = actions.switch_request {
+        app.apply_mode(mode);
+    }
+
+    if let Some(language) = actions.new_language
+        && app.roles.language != language
+    {
+        app.roles.language = language;
+        app.action_error = None;
+        app.action_status = None;
+        app.validate_roles();
+        app.save_roles();
+        app.reload_ics();
+    }
+
+    if actions.elevate {
+        match crate::elevation::relaunch_elevated(lang) {
+            Ok(()) => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),
+            Err(error) => app.action_error = Some(error),
+        }
+    }
+}
+
+fn elevation_card(ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
+    card_filled(ui, |ui| {
+        ui.colored_label(
+            ACCENT_YELLOW,
+            tr(
+                lang,
+                "Running without administrator rights: \
+                 sharing management is unavailable.",
+                "Программа запущена без прав администратора: \
+                 управление общим доступом недоступно.",
+            ),
+        );
+
+        ui.add_space(8.0);
+
+        if ui
+            .button(tr(
+                lang,
+                "Run as administrator",
+                "Запустить от имени администратора",
+            ))
+            .clicked()
+        {
+            actions.elevate = true;
+        }
+    });
+}
+
+fn draw_status_card(
+    app: &NetSwitch,
+    ui: &mut egui::Ui,
+    lang: Language,
+    actions: &mut Actions,
+) {
+    card(ui, |ui| {
+        let (ics_text, ics_color) = if !app.elevated {
+            (tr(lang, "no permission", "нет прав"), ACCENT_YELLOW)
+        } else {
+            match &app.ics_state {
+                Some(state) if state.enabled => (tr(lang, "enabled", "включён"), ACCENT_GREEN),
+                Some(_) => (
+                    tr(lang, "disabled", "выключен"),
+                    ui.visuals().weak_text_color(),
+                ),
+                None => (tr(lang, "unavailable", "недоступен"), ACCENT_RED),
+            }
+        };
+
+        ui.label(
+            egui::RichText::new(format!("{} {}", tr(lang, "ICS:", "ICS:"), ics_text))
+                .strong()
+                .color(ics_color),
+        );
+
+        ui.add_space(4.0);
+
+        let mode = app.current_mode();
+        let mode_color = match mode {
+            IcsMode::Vpn => ACCENT_GREEN,
+            IcsMode::Direct => ACCENT_BLUE,
+            IcsMode::Unknown => ACCENT_YELLOW,
+        };
+
+        ui.label(
+            egui::RichText::new(format!("{} {}", tr(lang, "Mode:", "Режим:"), mode.as_str()))
+                .strong()
+                .color(mode_color),
+        );
+
+        if let Some(error) = &app.ics_error {
+            ui.add_space(6.0);
+            ui.colored_label(
+                ACCENT_RED,
+                format!(
+                    "{} {error}",
+                    tr(
+                        lang,
+                        "Failed to read ICS state:",
+                        "Не удалось прочитать состояние ICS:",
+                    )
+                ),
+            );
+        }
+
+        ui.add_space(10.0);
+
+        if ui.button(tr(lang, "Refresh", "Обновить")).clicked() {
+            actions.refresh_ics = true;
+        }
+    });
 }
 
 fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) {
@@ -477,7 +528,7 @@ fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) 
     egui::Frame::group(ui.style())
         .inner_margin(egui::Margin::same(20))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(COLUMN_WIDTH - 40.0);
 
             ui.vertical_centered(|ui| {
                 ui.label(
@@ -537,6 +588,59 @@ fn draw_arrow(ui: &mut egui::Ui) {
     );
 }
 
+fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    let left = ((ui.available_width() - COLUMN_WIDTH) * 0.5).max(0.0);
+    let height = ui.available_height();
+    let height = if height.is_finite() { height } else { 0.0 };
+
+    ui.horizontal_top(|ui| {
+        ui.add_space(left);
+
+        ui.allocate_ui_with_layout(
+            egui::vec2(COLUMN_WIDTH, height),
+            egui::Layout::top_down(egui::Align::Center),
+            |ui| {
+                ui.set_width(COLUMN_WIDTH);
+                add(ui);
+            },
+        );
+    });
+}
+
+fn card(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::group(ui.style())
+        .inner_margin(egui::Margin::same(CARD_MARGIN))
+        .show(ui, |ui| {
+            ui.set_width(COLUMN_WIDTH - 2.0 * CARD_MARGIN as f32);
+            ui.vertical_centered(|ui| add(ui));
+        });
+}
+
+fn card_filled(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
+    egui::Frame::group(ui.style())
+        .fill(egui::Color32::from_rgba_unmultiplied(225, 170, 80, 18))
+        .inner_margin(egui::Margin::same(CARD_MARGIN))
+        .show(ui, |ui| {
+            ui.set_width(COLUMN_WIDTH - 2.0 * CARD_MARGIN as f32);
+            ui.vertical_centered(|ui| add(ui));
+        });
+}
+
+fn language_selector(ui: &mut egui::Ui, current: Language) -> Option<Language> {
+    let mut selected = current;
+
+    egui::ComboBox::from_id_salt("language-selector")
+        .selected_text(current.label())
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for language in Language::ALL {
+                ui.selectable_value(&mut selected, language, language.label());
+            }
+        });
+
+    (selected != current).then_some(selected)
+}
+
 fn role_card(
     ui: &mut egui::Ui,
     lang: Language,
@@ -548,105 +652,93 @@ fn role_card(
 ) -> bool {
     let mut changed = false;
 
+    let inner_width = COLUMN_WIDTH - 2.0 * CARD_MARGIN as f32;
+
     egui::Frame::group(ui.style())
-        .inner_margin(egui::Margin::same(12))
+        .inner_margin(egui::Margin::same(CARD_MARGIN))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
+            ui.set_width(inner_width);
 
-            ui.label(
-                egui::RichText::new(title)
-                    .size(11.0)
-                    .strong()
-                    .color(ui.visuals().weak_text_color()),
-            );
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(title)
+                        .size(11.0)
+                        .strong()
+                        .color(ui.visuals().weak_text_color()),
+                );
 
-            ui.add_space(6.0);
+                ui.add_space(6.0);
 
-            let selected_text = match value
-                .as_deref()
-                .and_then(|guid| adapters.iter().find(|adapter| adapter.guid == guid))
-            {
-                Some(adapter) => adapter.name.clone(),
-                None if value.is_some() => tr(
-                    lang,
-                    "Configured adapter not found",
-                    "Настроенный адаптер не найден",
-                )
-                .to_owned(),
-                None => tr(lang, "Not selected", "Не выбран").to_owned(),
-            };
+                let selected_text = match value
+                    .as_deref()
+                    .and_then(|guid| adapters.iter().find(|adapter| adapter.guid == guid))
+                {
+                    Some(adapter) => adapter.name.clone(),
+                    None if value.is_some() => tr(
+                        lang,
+                        "Configured adapter not found",
+                        "Настроенный адаптер не найден",
+                    )
+                    .to_owned(),
+                    None => tr(lang, "Not selected", "Не выбран").to_owned(),
+                };
 
-            let mut new_value = value.clone();
+                let mut new_value = value.clone();
 
-            egui::ComboBox::from_id_salt(id)
-                .selected_text(selected_text)
-                .width(ui.available_width())
-                .show_ui(ui, |ui| {
-                    ui.set_min_width(280.0);
-
-                    ui.selectable_value(
-                        &mut new_value,
-                        None,
-                        tr(lang, "Not selected", "Не выбран"),
-                    );
-
-                    for adapter in adapters {
-                        if adapter.guid.is_empty() || blocked.contains(&Some(adapter.guid.as_str()))
-                        {
-                            continue;
-                        }
-
-                        let label = format!(
-                            "{}\n{} · {}",
-                            adapter.name,
-                            adapter.description,
-                            adapter.status.as_str()
-                        );
+                egui::ComboBox::from_id_salt(id)
+                    .selected_text(selected_text)
+                    .width(inner_width)
+                    .show_ui(ui, |ui| {
+                        ui.set_min_width(280.0);
 
                         ui.selectable_value(
                             &mut new_value,
-                            Some(adapter.guid.clone()),
-                            egui::RichText::new(label).size(12.0),
+                            None,
+                            tr(lang, "Not selected", "Не выбран"),
                         );
-                    }
-                });
 
-            if new_value != *value {
-                *value = new_value;
-                changed = true;
-            }
+                        for adapter in adapters {
+                            if adapter.guid.is_empty()
+                                || blocked.contains(&Some(adapter.guid.as_str()))
+                            {
+                                continue;
+                            }
 
-            if let Some(adapter) = value
-                .as_deref()
-                .and_then(|guid| adapters.iter().find(|adapter| adapter.guid == guid))
-            {
-                ui.add_space(4.0);
+                            let label = format!(
+                                "{}\n{} · {}",
+                                adapter.name,
+                                adapter.description,
+                                adapter.status.as_str()
+                            );
 
-                ui.label(
-                    egui::RichText::new(format!(
-                        "{} · {}",
-                        adapter.description,
-                        adapter.status.as_str()
-                    ))
-                    .size(11.0)
-                    .color(ui.visuals().weak_text_color()),
-                );
-            }
+                            ui.selectable_value(
+                                &mut new_value,
+                                Some(adapter.guid.clone()),
+                                egui::RichText::new(label).size(12.0),
+                            );
+                        }
+                    });
 
-            if value
-                .as_deref()
-                .is_some_and(|guid| !adapters.iter().any(|adapter| adapter.guid == guid))
-            {
-                ui.add_space(4.0);
-                ui.colored_label(
-                    ACCENT_YELLOW,
-                    tr(
-                        lang,
-                        "The configured adapter was not found. Choose another.",
-                        "Адаптер из конфигурации не найден. Выберите другой.",
-                    ),
-                );
-            }
+                if new_value != *value {
+                    *value = new_value;
+                    changed = true;
+                }
+
+                if value
+                    .as_deref()
+                    .is_some_and(|guid| !adapters.iter().any(|adapter| adapter.guid == guid))
+                {
+                    ui.add_space(4.0);
+                    ui.colored_label(
+                        ACCENT_YELLOW,
+                        tr(
+                            lang,
+                            "The configured adapter was not found. Choose another.",
+                            "Адаптер из конфигурации не найден. Выберите другой.",
+                        ),
+                    );
+                }
+            });
         });
 
     changed
