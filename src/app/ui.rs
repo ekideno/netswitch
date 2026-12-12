@@ -9,7 +9,7 @@ const ACCENT_GREEN: egui::Color32 = egui::Color32::from_rgb(90, 180, 130);
 const ACCENT_YELLOW: egui::Color32 = egui::Color32::from_rgb(225, 170, 80);
 const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 
-const COLUMN_WIDTH: f32 = 440.0;
+const COLUMN_WIDTH: f32 = 336.0;
 const CARD_MARGIN: i8 = 12;
 
 #[derive(Default)]
@@ -56,7 +56,7 @@ impl eframe::App for NetSwitch {
 
             if (desired - current).abs() > 2.0 {
                 ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                    520.0, desired,
+                    360.0, desired,
                 )));
             }
 

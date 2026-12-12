@@ -18,7 +18,7 @@ pub fn native_options() -> eframe::NativeOptions {
     eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         viewport: egui::ViewportBuilder::default()
-            .with_inner_size([520.0, 520.0])
+            .with_inner_size([360.0, 520.0])
             .with_resizable(false)
             .with_maximize_button(false)
             .with_title("NetSwitch")
