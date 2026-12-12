@@ -6,7 +6,6 @@ use crate::network::{IcsMode, NetworkAdapter};
 use super::NetSwitch;
 
 const ACCENT_GREEN: egui::Color32 = egui::Color32::from_rgb(90, 180, 130);
-const ACCENT_BLUE: egui::Color32 = egui::Color32::from_rgb(100, 160, 220);
 const ACCENT_YELLOW: egui::Color32 = egui::Color32::from_rgb(225, 170, 80);
 const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 
@@ -19,7 +18,6 @@ struct Actions {
     toggle_settings: bool,
     roles_changed: bool,
     refresh_adapters: bool,
-    refresh_ics: bool,
     switch_request: Option<IcsMode>,
     elevate: bool,
     new_language: Option<Language>,
@@ -127,10 +125,23 @@ fn draw_main(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &m
         }
 
         draw_connection_overview(app, ui, lang);
-        ui.add_space(14.0);
 
-        draw_status_card(app, ui, lang, actions);
-        ui.add_space(16.0);
+        if let Some(error) = &app.ics_error {
+            ui.add_space(10.0);
+            ui.colored_label(
+                ACCENT_RED,
+                format!(
+                    "{} {error}",
+                    tr(
+                        lang,
+                        "Failed to read ICS state:",
+                        "Не удалось прочитать состояние ICS:",
+                    )
+                ),
+            );
+        }
+
+        ui.add_space(20.0);
 
         let vpn_ready = role_ready(&app.adapters, app.roles.vpn_guid.as_deref());
         let home_ready = role_ready(&app.adapters, app.roles.home_guid.as_deref());
@@ -377,10 +388,6 @@ fn apply_actions(app: &mut NetSwitch, ui: &egui::Ui, lang: Language, actions: Ac
         app.save_roles();
     }
 
-    if actions.refresh_ics {
-        app.reload_ics();
-    }
-
     if let Some(mode) = actions.switch_request {
         app.apply_mode(mode);
     }
@@ -428,70 +435,6 @@ fn elevation_card(ui: &mut egui::Ui, lang: Language, actions: &mut Actions) {
             .clicked()
         {
             actions.elevate = true;
-        }
-    });
-}
-
-fn draw_status_card(
-    app: &NetSwitch,
-    ui: &mut egui::Ui,
-    lang: Language,
-    actions: &mut Actions,
-) {
-    card(ui, |ui| {
-        let (ics_text, ics_color) = if !app.elevated {
-            (tr(lang, "no permission", "нет прав"), ACCENT_YELLOW)
-        } else {
-            match &app.ics_state {
-                Some(state) if state.enabled => (tr(lang, "enabled", "включён"), ACCENT_GREEN),
-                Some(_) => (
-                    tr(lang, "disabled", "выключен"),
-                    ui.visuals().weak_text_color(),
-                ),
-                None => (tr(lang, "unavailable", "недоступен"), ACCENT_RED),
-            }
-        };
-
-        ui.label(
-            egui::RichText::new(format!("{} {}", tr(lang, "ICS:", "ICS:"), ics_text))
-                .strong()
-                .color(ics_color),
-        );
-
-        ui.add_space(4.0);
-
-        let mode = app.current_mode();
-        let mode_color = match mode {
-            IcsMode::Vpn => ACCENT_GREEN,
-            IcsMode::Direct => ACCENT_BLUE,
-            IcsMode::Unknown => ACCENT_YELLOW,
-        };
-
-        ui.label(
-            egui::RichText::new(format!("{} {}", tr(lang, "Mode:", "Режим:"), mode.as_str()))
-                .strong()
-                .color(mode_color),
-        );
-
-        if let Some(error) = &app.ics_error {
-            ui.add_space(6.0);
-            ui.colored_label(
-                ACCENT_RED,
-                format!(
-                    "{} {error}",
-                    tr(
-                        lang,
-                        "Failed to read ICS state:",
-                        "Не удалось прочитать состояние ICS:",
-                    )
-                ),
-            );
-        }
-
-        ui.add_space(10.0);
-
-        if ui.button(tr(lang, "Refresh", "Обновить")).clicked() {
-            actions.refresh_ics = true;
         }
     });
 }
