@@ -11,7 +11,6 @@ const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 
 const COLUMN_WIDTH: f32 = 440.0;
 const CARD_MARGIN: i8 = 12;
-const FOOTER_HEIGHT: f32 = 48.0;
 
 #[derive(Default)]
 struct Actions {
@@ -29,41 +28,17 @@ impl eframe::App for NetSwitch {
             let lang = self.language();
             let mut actions = Actions::default();
 
+            let top = ui.cursor().top();
+
             draw_header(self, ui, lang, &mut actions);
 
-            let region = (ui.available_height() - FOOTER_HEIGHT).max(0.0);
-            let previous = if self.settings_open {
-                self.settings_content_height
-            } else {
-                self.main_content_height
-            };
-            let top = ((region - previous) * 0.5).max(0.0);
-
-            ui.add_space(top);
-
-            let start = ui.cursor().top();
-
-            egui::ScrollArea::vertical()
-                .auto_shrink([false, true])
-                .max_height((region - top).max(0.0))
-                .show(ui, |ui| {
-                    if self.settings_open {
-                        draw_settings(self, ui, lang, &mut actions);
-                    } else {
-                        draw_main(self, ui, lang, &mut actions);
-                    }
-                });
-
-            let used = (ui.min_rect().bottom() - start).max(0.0);
-
             if self.settings_open {
-                self.settings_content_height = used;
+                draw_settings(self, ui, lang, &mut actions);
             } else {
-                self.main_content_height = used;
+                draw_main(self, ui, lang, &mut actions);
             }
 
-            ui.add_space((region - top - used).max(0.0));
-
+            ui.add_space(12.0);
             ui.separator();
             ui.add_space(4.0);
             ui.vertical_centered(|ui| {
@@ -73,7 +48,17 @@ impl eframe::App for NetSwitch {
                         .color(ui.visuals().weak_text_color()),
                 );
             });
-            ui.add_space(4.0);
+            ui.add_space(6.0);
+
+            let used = ui.cursor().top() - top;
+            let desired = (used + 16.0).round();
+            let current = ui.ctx().input(|i| i.viewport_rect().height());
+
+            if (desired - current).abs() > 2.0 {
+                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                    520.0, desired,
+                )));
+            }
 
             apply_actions(self, ui, lang, actions);
         });

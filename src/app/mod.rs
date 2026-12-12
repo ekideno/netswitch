@@ -23,9 +23,6 @@ pub struct NetSwitch {
 
     pub(crate) action_error: Option<String>,
     pub(crate) action_status: Option<String>,
-
-    pub(crate) main_content_height: f32,
-    pub(crate) settings_content_height: f32,
 }
 
 impl NetSwitch {
