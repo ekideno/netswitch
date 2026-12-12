@@ -1,10 +1,56 @@
 mod ui;
 
+use std::time::{Duration, Instant};
+
 use crate::config::Config;
 use crate::i18n::{Language, tr};
 use crate::network::{
-    AdapterRef, IcsMode, IcsState, NetworkAdapter, list_adapters, read_ics_state, switch_ics,
+    AdapterRef, AdapterStats, IcsMode, IcsState, NetworkAdapter, list_adapters, read_ics_state,
+    read_stats, switch_ics,
 };
+
+/// How often the traffic counters are sampled.
+const STATS_INTERVAL: Duration = Duration::from_secs(1);
+
+/// The latest traffic sample together with the rate derived from the previous
+/// one.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TrafficStats {
+    pub(crate) current: AdapterStats,
+    pub(crate) received_per_sec: f64,
+    pub(crate) sent_per_sec: f64,
+    sampled_at: Instant,
+}
+
+impl TrafficStats {
+    fn update(previous: Option<Self>, current: AdapterStats, now: Instant) -> Self {
+        let (received_per_sec, sent_per_sec) = previous
+            .map(|previous| {
+                let elapsed = now.duration_since(previous.sampled_at).as_secs_f64();
+
+                if elapsed <= 0.0 {
+                    return (0.0, 0.0);
+                }
+
+                let received = current
+                    .received_bytes
+                    .saturating_sub(previous.current.received_bytes);
+                let sent = current
+                    .sent_bytes
+                    .saturating_sub(previous.current.sent_bytes);
+
+                (received as f64 / elapsed, sent as f64 / elapsed)
+            })
+            .unwrap_or((0.0, 0.0));
+
+        Self {
+            current,
+            received_per_sec,
+            sent_per_sec,
+            sampled_at: now,
+        }
+    }
+}
 
 #[derive(Default)]
 pub struct NetSwitch {
@@ -22,6 +68,11 @@ pub struct NetSwitch {
     pub(crate) ics_error: Option<String>,
 
     pub(crate) action_error: Option<String>,
+
+    pub(crate) stats: Option<TrafficStats>,
+    pub(crate) stats_error: Option<String>,
+    stats_polled_at: Option<Instant>,
+    stats_source: Option<String>,
 }
 
 impl NetSwitch {
@@ -297,6 +348,56 @@ impl NetSwitch {
         AdapterRef {
             guid: guid.as_deref(),
             name,
+        }
+    }
+
+    /// The adapter whose traffic is shown: the configured target, falling back
+    /// to the current ICS private connection.
+    pub(crate) fn stats_guid(&self) -> Option<&str> {
+        if let Some(guid) = self.roles.target_guid.as_deref() {
+            return Some(guid);
+        }
+
+        self.ics_state
+            .as_ref()
+            .and_then(|state| state.private_connection.as_ref())
+            .map(|connection| connection.guid.as_str())
+            .filter(|guid| !guid.is_empty())
+    }
+
+    pub(crate) fn stats_due(&self) -> bool {
+        self.stats_polled_at
+            .is_none_or(|at| at.elapsed() >= STATS_INTERVAL)
+    }
+
+    /// Samples the target adapter counters and refreshes the derived rate.
+    pub(crate) fn refresh_stats(&mut self) {
+        let now = Instant::now();
+        self.stats_polled_at = Some(now);
+
+        let Some(guid) = self.stats_guid().map(str::to_owned) else {
+            self.stats = None;
+            self.stats_error = None;
+            self.stats_source = None;
+            return;
+        };
+
+        // A different adapter means its counters are unrelated to the previous
+        // sample, so the rate must start over.
+        if self.stats_source.as_deref() != Some(guid.as_str()) {
+            self.stats = None;
+            self.stats_source = Some(guid.clone());
+        }
+
+        match read_stats(&guid) {
+            Ok(current) => {
+                self.stats = Some(TrafficStats::update(self.stats, current, now));
+                self.stats_error = None;
+            }
+            Err(error) => {
+                self.stats = None;
+                self.stats_error = Some(error);
+            }
         }
     }
 }

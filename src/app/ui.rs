@@ -11,6 +11,8 @@ const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 const COLUMN_WIDTH: f32 = 336.0;
 const CARD_MARGIN: i8 = 12;
 
+const BYTE_UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
+
 #[derive(Default)]
 struct Actions {
     toggle_settings: bool,
@@ -34,6 +36,7 @@ impl eframe::App for NetSwitch {
             if self.settings_open {
                 draw_settings(self, ui, lang, &mut actions);
             } else {
+                poll_stats(self, ui.ctx());
                 draw_main(self, ui, lang, &mut actions);
             }
 
@@ -112,6 +115,10 @@ fn draw_main(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &m
         }
 
         draw_connection_overview(app, ui, lang);
+
+        ui.add_space(10.0);
+
+        draw_stats(app, ui, lang);
 
         if let Some(error) = &app.ics_error {
             ui.add_space(10.0);
@@ -439,56 +446,235 @@ fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) 
     egui::Frame::group(ui.style())
         .inner_margin(egui::Margin::same(20))
         .show(ui, |ui| {
-            ui.set_width(COLUMN_WIDTH - 40.0);
+            let width = COLUMN_WIDTH - 40.0;
+            ui.set_width(width);
 
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    egui::RichText::new(tr(lang, "INTERNET SOURCE", "ИСТОЧНИК ИНТЕРНЕТА"))
-                        .size(11.0)
-                        .color(ui.visuals().weak_text_color()),
+            let arrow_width = 36.0;
+            let gap = 8.0;
+            let node_width = ((width - arrow_width - 2.0 * gap) / 2.0).max(0.0);
+
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+
+                endpoint(
+                    ui,
+                    tr(lang, "INTERNET SOURCE", "ИСТОЧНИК ИНТЕРНЕТА"),
+                    &source,
+                    node_width,
                 );
 
-                ui.add_space(6.0);
-
-                ui.heading(egui::RichText::new(source).size(22.0));
-
+                ui.add_space(gap);
                 draw_arrow(ui);
+                ui.add_space(gap);
 
-                ui.label(
-                    egui::RichText::new(tr(lang, "TARGET ADAPTER", "ЦЕЛЕВОЙ АДАПТЕР"))
-                        .size(11.0)
-                        .color(ui.visuals().weak_text_color()),
+                endpoint(
+                    ui,
+                    tr(lang, "TARGET ADAPTER", "ЦЕЛЕВОЙ АДАПТЕР"),
+                    &target,
+                    node_width,
                 );
-
-                ui.add_space(6.0);
-
-                ui.heading(egui::RichText::new(target).size(20.0));
             });
         });
 }
 
+fn endpoint(ui: &mut egui::Ui, title: &str, value: &str, width: f32) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+
+        ui.vertical_centered(|ui| {
+            ui.label(
+                egui::RichText::new(title)
+                    .size(10.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+
+            ui.add_space(4.0);
+
+            ui.add(
+                egui::Label::new(egui::RichText::new(value).size(16.0).strong()).truncate(),
+            );
+        });
+    });
+}
+
 fn draw_arrow(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(40.0, 44.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(36.0, 24.0), egui::Sense::hover());
 
     let painter = ui.painter();
-    let center_x = rect.center().x;
+    let center_y = rect.center().y;
 
-    let top = egui::pos2(center_x, rect.top() + 5.0);
-    let bottom = egui::pos2(center_x, rect.bottom() - 7.0);
+    let left = egui::pos2(rect.left() + 4.0, center_y);
+    let right = egui::pos2(rect.right() - 4.0, center_y);
 
     let color = ui.visuals().widgets.inactive.fg_stroke.color;
 
-    painter.line_segment([top, bottom], egui::Stroke::new(2.0, color));
+    painter.line_segment([left, right], egui::Stroke::new(2.0, color));
 
     painter.line_segment(
-        [egui::pos2(center_x - 6.0, bottom.y - 7.0), bottom],
+        [egui::pos2(right.x - 7.0, center_y - 6.0), right],
         egui::Stroke::new(2.0, color),
     );
 
     painter.line_segment(
-        [egui::pos2(center_x + 6.0, bottom.y - 7.0), bottom],
+        [egui::pos2(right.x - 7.0, center_y + 6.0), right],
         egui::Stroke::new(2.0, color),
     );
+}
+
+fn poll_stats(app: &mut NetSwitch, ctx: &egui::Context) {
+    if app.stats_guid().is_none() {
+        app.stats = None;
+        app.stats_error = None;
+        return;
+    }
+
+    if app.stats_due() {
+        app.refresh_stats();
+    }
+
+    ctx.request_repaint_after(std::time::Duration::from_secs(1));
+}
+
+fn draw_stats(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) {
+    let has_target = app.roles.target_guid.is_some()
+        || app
+            .ics_state
+            .as_ref()
+            .and_then(|state| state.private_connection.as_ref())
+            .is_some();
+
+    if !has_target {
+        return;
+    }
+
+    egui::Frame::group(ui.style())
+        .inner_margin(egui::Margin::same(20))
+        .show(ui, |ui| {
+            let width = COLUMN_WIDTH - 40.0;
+            ui.set_width(width);
+
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new(tr(lang, "DATA TRANSFER", "ПЕРЕДАЧА ДАННЫХ"))
+                        .size(11.0)
+                        .color(ui.visuals().weak_text_color()),
+                );
+            });
+
+            ui.add_space(10.0);
+
+            if let Some(stats) = &app.stats {
+                let half = (width - 12.0) / 2.0;
+
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
+
+                    traffic_column(
+                        ui,
+                        half,
+                        lang,
+                        tr(lang, "Received", "Получено"),
+                        stats.received_per_sec,
+                        stats.current.received_bytes,
+                    );
+
+                    ui.add_space(12.0);
+
+                    traffic_column(
+                        ui,
+                        half,
+                        lang,
+                        tr(lang, "Sent", "Отправлено"),
+                        stats.sent_per_sec,
+                        stats.current.sent_bytes,
+                    );
+                });
+            } else if app.stats_error.is_some() {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(tr(
+                            lang,
+                            "Traffic statistics are unavailable.",
+                            "Статистика передачи недоступна.",
+                        ))
+                        .size(11.0)
+                        .color(ui.visuals().weak_text_color()),
+                    );
+                });
+            } else {
+                ui.vertical_centered(|ui| {
+                    ui.label(
+                        egui::RichText::new(tr(lang, "Waiting for data…", "Ожидание данных…"))
+                            .size(11.0)
+                            .color(ui.visuals().weak_text_color()),
+                    );
+                });
+            }
+        });
+}
+
+fn traffic_column(
+    ui: &mut egui::Ui,
+    width: f32,
+    lang: Language,
+    title: &str,
+    per_sec: f64,
+    total: u64,
+) {
+    ui.vertical(|ui| {
+        ui.set_width(width);
+
+        ui.vertical_centered(|ui| {
+            ui.label(
+                egui::RichText::new(title)
+                    .size(10.0)
+                    .color(ui.visuals().weak_text_color()),
+            );
+
+            ui.add_space(3.0);
+
+            ui.label(
+                egui::RichText::new(format_rate(per_sec))
+                    .size(17.0)
+                    .strong(),
+            );
+
+            ui.add_space(2.0);
+
+            ui.label(
+                egui::RichText::new(format!(
+                    "{} {}",
+                    tr(lang, "total", "всего"),
+                    format_bytes(total)
+                ))
+                .size(10.0)
+                .color(ui.visuals().weak_text_color()),
+            );
+        });
+    });
+}
+
+fn format_bytes(bytes: u64) -> String {
+    format_byte_value(bytes as f64)
+}
+
+fn format_rate(bytes_per_sec: f64) -> String {
+    format!("{}/s", format_byte_value(bytes_per_sec))
+}
+
+fn format_byte_value(mut value: f64) -> String {
+    let mut unit = 0;
+
+    while value >= 1024.0 && unit < BYTE_UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+
+    if unit == 0 {
+        format!("{value:.0} {}", BYTE_UNITS[unit])
+    } else {
+        format!("{value:.1} {}", BYTE_UNITS[unit])
+    }
 }
 
 fn column(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
