@@ -22,7 +22,6 @@ pub struct NetSwitch {
     pub(crate) ics_error: Option<String>,
 
     pub(crate) action_error: Option<String>,
-    pub(crate) action_status: Option<String>,
 }
 
 impl NetSwitch {
@@ -165,7 +164,6 @@ impl NetSwitch {
 
     pub(crate) fn apply_mode(&mut self, mode: IcsMode) {
         self.action_error = None;
-        self.action_status = None;
 
         let lang = self.language();
 
@@ -259,10 +257,6 @@ impl NetSwitch {
             Ok(state) => {
                 self.ics_state = Some(state);
                 self.ics_error = None;
-                self.action_status = Some(match lang {
-                    Language::English => format!("Mode {} enabled", mode.as_str()),
-                    Language::Russian => format!("Режим {} включён", mode.as_str()),
-                });
             }
             Err(error) => {
                 self.action_error = Some(error);

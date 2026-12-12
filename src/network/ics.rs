@@ -23,16 +23,6 @@ pub enum IcsMode {
     Unknown,
 }
 
-impl IcsMode {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Vpn => "VPN",
-            Self::Direct => "DIRECT",
-            Self::Unknown => "UNKNOWN",
-        }
-    }
-}
-
 /// Identifies an adapter both by GUID and by its connection name.
 ///
 /// For physical adapters the WMI `InterfaceGuid` and the ICS connection GUID

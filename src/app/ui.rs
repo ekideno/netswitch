@@ -5,7 +5,6 @@ use crate::network::{IcsMode, NetworkAdapter};
 
 use super::NetSwitch;
 
-const ACCENT_GREEN: egui::Color32 = egui::Color32::from_rgb(90, 180, 130);
 const ACCENT_YELLOW: egui::Color32 = egui::Color32::from_rgb(225, 170, 80);
 const ACCENT_RED: egui::Color32 = egui::Color32::from_rgb(225, 105, 105);
 
@@ -38,8 +37,6 @@ impl eframe::App for NetSwitch {
                 draw_main(self, ui, lang, &mut actions);
             }
 
-            ui.add_space(12.0);
-            ui.separator();
             ui.add_space(8.0);
 
             ui.vertical_centered(|ui| {
@@ -54,7 +51,9 @@ impl eframe::App for NetSwitch {
                 }
             });
 
-            ui.add_space(8.0);
+            ui.add_space(12.0);
+            ui.separator();
+            ui.add_space(12.0);
             ui.vertical_centered(|ui| {
                 ui.label(
                     egui::RichText::new("NetSwitch · 0.1.0")
@@ -69,9 +68,10 @@ impl eframe::App for NetSwitch {
             let current = ui.ctx().input(|i| i.viewport_rect().height());
 
             if (desired - current).abs() > 2.0 {
-                ui.ctx().send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
-                    360.0, desired,
-                )));
+                ui.ctx()
+                    .send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                        360.0, desired,
+                    )));
             }
 
             apply_actions(self, ui, lang, actions);
@@ -141,12 +141,8 @@ fn draw_main(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &m
         if ui
             .add_enabled(
                 can_switch && mode != IcsMode::Vpn,
-                egui::Button::new(tr(
-                    lang,
-                    "Switch to VPN",
-                    "Переключить на VPN",
-                ))
-                .min_size(egui::vec2(button_width, 40.0)),
+                egui::Button::new(tr(lang, "Switch to VPN", "Переключить на VPN"))
+                    .min_size(egui::vec2(button_width, 40.0)),
             )
             .clicked()
         {
@@ -203,11 +199,6 @@ fn draw_main(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions: &m
             ui.colored_label(ACCENT_RED, error);
         }
 
-        if let Some(status) = &app.action_status {
-            ui.add_space(10.0);
-            ui.colored_label(ACCENT_GREEN, status);
-        }
-
         ui.add_space(6.0);
     });
 }
@@ -217,8 +208,7 @@ fn draw_settings(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions
         ui.add_space(6.0);
 
         ui.heading(
-            egui::RichText::new(tr(lang, "Connection setup", "Настройка подключений"))
-                .size(18.0),
+            egui::RichText::new(tr(lang, "Connection setup", "Настройка подключений")).size(18.0),
         );
 
         ui.add_space(4.0);
@@ -237,14 +227,10 @@ fn draw_settings(app: &mut NetSwitch, ui: &mut egui::Ui, lang: Language, actions
 
         card(ui, |ui| {
             ui.label(
-                egui::RichText::new(tr(
-                    lang,
-                    "INTERFACE LANGUAGE",
-                    "ЯЗЫК ИНТЕРФЕЙСА",
-                ))
-                .size(11.0)
-                .strong()
-                .color(ui.visuals().weak_text_color()),
+                egui::RichText::new(tr(lang, "INTERFACE LANGUAGE", "ЯЗЫК ИНТЕРФЕЙСА"))
+                    .size(11.0)
+                    .strong()
+                    .color(ui.visuals().weak_text_color()),
             );
 
             ui.add_space(8.0);
@@ -384,7 +370,6 @@ fn apply_actions(app: &mut NetSwitch, ui: &egui::Ui, lang: Language, actions: Ac
     {
         app.roles.language = language;
         app.action_error = None;
-        app.action_status = None;
         app.validate_roles();
         app.save_roles();
         app.reload_ics();
@@ -443,11 +428,7 @@ fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) 
             app.roles
                 .target_guid
                 .as_deref()
-                .and_then(|guid| {
-                    app.adapters
-                        .iter()
-                        .find(|adapter| adapter.guid == guid)
-                })
+                .and_then(|guid| app.adapters.iter().find(|adapter| adapter.guid == guid))
                 .map(|adapter| adapter.name.clone()),
         ),
     };
@@ -462,13 +443,9 @@ fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) 
 
             ui.vertical_centered(|ui| {
                 ui.label(
-                    egui::RichText::new(tr(
-                        lang,
-                        "INTERNET SOURCE",
-                        "ИСТОЧНИК ИНТЕРНЕТА",
-                    ))
-                    .size(11.0)
-                    .color(ui.visuals().weak_text_color()),
+                    egui::RichText::new(tr(lang, "INTERNET SOURCE", "ИСТОЧНИК ИНТЕРНЕТА"))
+                        .size(11.0)
+                        .color(ui.visuals().weak_text_color()),
                 );
 
                 ui.add_space(6.0);
@@ -478,13 +455,9 @@ fn draw_connection_overview(app: &NetSwitch, ui: &mut egui::Ui, lang: Language) 
                 draw_arrow(ui);
 
                 ui.label(
-                    egui::RichText::new(tr(
-                        lang,
-                        "TARGET ADAPTER",
-                        "ЦЕЛЕВОЙ АДАПТЕР",
-                    ))
-                    .size(11.0)
-                    .color(ui.visuals().weak_text_color()),
+                    egui::RichText::new(tr(lang, "TARGET ADAPTER", "ЦЕЛЕВОЙ АДАПТЕР"))
+                        .size(11.0)
+                        .color(ui.visuals().weak_text_color()),
                 );
 
                 ui.add_space(6.0);
